@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PharmaPulse 3D — Methylcobalamin Expansion & Forecast</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <style>
+    :root {
+      --bg: #070d1a;
+      --panel: rgba(15, 25, 48, 0.72);
+      --rim: rgba(125, 211, 252, 0.24);
+      --text: #eef6ff;
+      --muted: #93a9c7;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --extrude: 0px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 15% 10%, #102347, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .wrap { max-width: 1240px; margin: 0 auto; }
+
+    /* Muted Three.js Hero Header */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 20px;
+      border: 1px solid var(--rim);
+      padding: 24px;
+      margin-bottom: 20px;
+      background: rgba(9, 17, 34, 0.85);
+    }
+    #bg-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.28;
+      pointer-events: none;
+    }
+    .hero-content { position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+    .hero h1 { font-size: 1.5rem; letter-spacing: 0.2px; }
+    .hero p { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+
+    /* 3D Elevation Cards (No heavy spinning) */
+    .card-3d {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--rim);
+      border-radius: 16px;
+      padding: 18px;
+      transform-style: preserve-3d;
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    @media (hover: hover) {
+      .card-3d:hover {
+        transform: perspective(1000px) rotateX(var(--rx, 2deg)) rotateY(var(--ry, -2deg)) translateY(-4px);
+        border-color: rgba(56, 189, 248, 0.55);
+        box-shadow: 0 20px 38px rgba(2, 8, 23, 0.55), 0 0 24px rgba(56, 189, 248, 0.14);
+      }
+    }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-val { font-size: 1.65rem; font-weight: 700; margin: 6px 0 4px; }
+    .kpi-sub { font-size: 0.82rem; color: var(--emerald); }
+
+    /* Controls */
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; }
+    select, button, input[type="range"] { accent-color: var(--cyan); }
+    select, .btn {
+      background: rgba(15, 28, 56, 0.9);
+      color: var(--text);
+      border: 1px solid var(--rim);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .btn.active { background: rgba(56, 189, 248, 0.22); border-color: var(--cyan); }
+
+    /* Optional 3D Chart Extrusion Toggle */
+    .chart-shell canvas {
+      width: 100% !important;
+      max-height: 270px;
+      filter: drop-shadow(0 var(--extrude) calc(var(--extrude) * 1.4) rgba(56, 189, 248, 0.28));
+      transition: filter 0.25s ease, transform 0.25s ease;
+    }
+    body.extrude-3d .chart-shell canvas {
+      --extrude: 10px;
+      transform: perspective(900px) rotateX(9deg);
+    }
+
+    /* Expandable 3D-Layered Strategy Memo Sheets */
+    .memo-card {
+      position: relative;
+      border-radius: 14px;
+      border: 1px solid var(--rim);
+      background: linear-gradient(160deg, rgba(20, 35, 66, 0.9), rgba(10, 18, 35, 0.95));
+      padding: 16px;
+      box-shadow: 0 6px 0 rgba(14, 116, 144, 0.35), 0 14px 26px rgba(0, 0, 0, 0.45);
+      transition: transform 0.2s ease;
+    }
+    .memo-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; cursor: pointer; }
+    .badge { font-size: 0.74rem; padding: 3px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .memo-body { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.1); color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+    .memo-card.open .memo-body { display: block; }
+    .memo-card.open { transform: translateY(-3px); }
+
+    .note { margin-top: 14px; font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <canvas id="bg-canvas"></canvas>
+      <div class="hero-content">
+        <div>
+          <h1>PharmaPulse 3D — Methylcobalamin Forecasting</h1>
+          <p>Based on 7,000 audited Rx · On-Indication vs. Adjacent Co-Rx Expansion</p>
+        </div>
+        <button id="toggle3d" class="btn" type="button">Toggle 3D Chart Depth: OFF</button>
+      </div>
+    </section>
+
+    <div class="controls card-3d">
+      <label>Specialty:
+        <select id="specialtyFilter">
+          <option value="ALL">All Specialties</option>
+          <option value="Ortho">Orthopedics</option>
+          <option value="Neuro">Neurology</option>
+          <option value="GenMed">General Medicine</option>
+        </select>
+      </label>
+      <label>Schedule H:
+        <select id="scheduleFilter">
+          <option value="ALL">All Schedules</option>
+          <option value="H">Schedule H</option>
+          <option value="H1">Schedule H1</option>
+          <option value="OTC-Adj">Adjuvant / Non-H</option>
+        </select>
+      </label>
+      <label>Target Adjacent Attach %:
+        <input id="attachSlider" type="range" min="20" max="80" value="54" />
+        <strong id="attachVal">54%</strong>
+      </label>
+    </div>
+
+    <div class="grid-4">
+      <div class="card-3d tilt">
+        <div class="kpi-label">Audited Cohort</div>
+        <div class="kpi-val">7,000 Rx</div>
+        <div class="kpi-sub">PPI Benchmark: 41.6% Attach</div>
+      </div>
+      <div class="card-3d tilt">
+        <div class="kpi-label">On-Indication Share</div>
+        <div class="kpi-val" id="kpiCore">46%</div>
+        <div class="kpi-sub">Neuropathy & B12 Deficiency</div>
+      </div>
+      <div class="card-3d tilt">
+        <div class="kpi-label">Adjacent / Co-Rx Share</div>
+        <div class="kpi-val" id="kpiAdj">54%</div>
+        <div class="kpi-sub">NSAID / Ortho / Recovery Adjuvant</div>
+      </div>
+      <div class="card-3d tilt">
+        <div class="kpi-label">Forecasted Monthly Lift</div>
+        <div class="kpi-val" id="kpiLift">+612 Rx</div>
+        <div class="kpi-sub">Illustrative Expansion Model</div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card-3d tilt chart-shell">
+        <h3 style="margin-bottom:10px;font-size:1rem;">Molecule Mix (Donut)</h3>
+        <canvas id="donutChart"></canvas>
+      </div>
+      <div class="card-3d tilt chart-shell">
+        <h3 style="margin-bottom:10px;font-size:1rem;">Specialty vs. PPI-Gap (Bar)</h3>
+        <canvas id="barChart"></canvas>
+      </div>
+      <div class="card-3d tilt chart-shell">
+        <h3 style="margin-bottom:10px;font-size:1rem;">Co-Prescribing Affinity (Radar)</h3>
+        <canvas id="radarChart"></canvas>
+      </div>
+    </div>
+
+    <div class="grid-2" id="memoList"></div>
+
+    <p class="note">
+      Illustrative forecasting model for PMT/academic study only; adjacent co-prescribing estimates do not constitute promotional endorsement for unapproved indications.
+    </p>
+  </div>
+
+  <script>
+    const memos = [
+      { title: "Neuropathy Core Retention", specialty: "Neuro", schedule: "H", tag: "Core · H", body: "Maintain clinical detailing in diabetic & peripheral neuropathy cohorts while pairing B12 status checks with long-term therapy reviews." },
+      { title: "Ortho Pain-FDC Co-Rx Gap", specialty: "Ortho", schedule: "OTC-Adj", tag: "Adjacent · Adjuvant", body: "Audit NSAID + gastro-shield prescriptions where adjuvant neurotropic support is under-captured; prioritize doctor-level co-Rx messaging." },
+      { title: "Schedule H1 Vigilance & Reconciliation", specialty: "GenMed", schedule: "H1", tag: "Governance · H1", body: "Reconcile summary vs. line-item Rx records to separate true polypharmacy demand from duplicate or incomplete registry entries." }
+    ];
+
+    const memoList = document.getElementById("memoList");
+    const specialtyFilter = document.getElementById("specialtyFilter");
+    const scheduleFilter = document.getElementById("scheduleFilter");
+    const attachSlider = document.getElementById("attachSlider");
+    const attachVal = document.getElementById("attachVal");
+
+    function renderMemos() {
+      const sp = specialtyFilter.value;
+      const sc = scheduleFilter.value;
+      const filtered = memos.filter(m => (sp === "ALL" || m.specialty === sp) && (sc === "ALL" || m.schedule === sc));
+      memoList.innerHTML = filtered.map(m => `
+        <article class="memo-card" onclick="this.classList.toggle('open')">
+          <div class="memo-head">
+            <strong>${m.title}</strong>
+            <span class="badge">${m.tag}</span>
+          </div>
+          <div class="memo-body">${m.body}</div>
+        </article>
+      `).join("") || `<div class="card-3d">No memo layers match this filter combination.</div>`;
+    }
+
+    const donutChart = new Chart(document.getElementById("donutChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["On-Indication", "Adjacent Co-Rx", "Untapped Gap"],
+        datasets: [{ data: [46, 34, 20], backgroundColor: ["#38bdf8", "#34d399", "#fbbf24"], borderWidth: 0 }]
+      },
+      options: { plugins: { legend: { labels: { color: "#dbeafe" } } } }
+    });
+
+    const barChart = new Chart(document.getElementById("barChart"), {
+      type: "bar",
+      data: {
+        labels: ["Ortho", "Neuro", "GenMed", "Emergency"],
+        datasets: [
+          { label: "Methylcobalamin Attach %", data: [58, 72, 49, 28], backgroundColor: "#38bdf8" },
+          { label: "PPI Gap %", data: [42, 28, 51, 72], backgroundColor: "#fb7185" }
+        ]
+      },
+      options: { scales: { x: { ticks: { color: "#cbd5e1" } }, y: { ticks: { color: "#cbd5e1" }, max: 100 } } }
+    });
+
+    const radarChart = new Chart(document.getElementById("radarChart"), {
+      type: "radar",
+      data: {
+        labels: ["NSAIDs", "PPIs", "Pregabalin", "B-Complex", "Vit D3"],
+        datasets: [{ label: "Co-Rx Affinity", data: [78, 64, 71, 55, 60], borderColor: "#34d399", backgroundColor: "rgba(52,211,153,0.22)" }]
+      },
+      options: { scales: { r: { grid: { color: "rgba(148,163,184,0.25)" }, pointLabels: { color: "#e2e8f0" }, ticks: { display: false } } } }
+    });
+
+    function updateForecast() {
+      const target = Number(attachSlider.value);
+      const core = Math.max(20, 100 - target);
+      attachVal.textContent = `${target}%`;
+      document.getElementById("kpiCore").textContent = `${core}%`;
+      document.getElementById("kpiAdj").textContent = `${target}%`;
+      const lift = Math.round((target - 41.6) * 49);
+      document.getElementById("kpiLift").textContent = `${lift >= 0 ? "+" : ""}${lift} Rx`;
+      donutChart.data.datasets[0].data = [core, Math.min(target, 60), Math.max(0, target - 60)];
+      donutChart.update();
+    }
+
+    document.getElementById("toggle3d").addEventListener("click", (e) => {
+      const on = document.body.classList.toggle("extrude-3d");
+      e.target.textContent = `Toggle 3D Chart Depth: ${on ? "ON" : "OFF"}`;
+      e.target.classList.toggle("active", on);
+    });
+
+    specialtyFilter.addEventListener("change", renderMemos);
+    scheduleFilter.addEventListener("change", renderMemos);
+    attachSlider.addEventListener("input", updateForecast);
+
+    // Subtle pointer tilt on desktop cards
+    document.querySelectorAll(".tilt").forEach(el => {
+      el.addEventListener("mousemove", (e) => {
+        const r = el.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        el.style.setProperty("--rx", `${(-y * 7).toFixed(1)}deg`);
+        el.style.setProperty("--ry", `${(x * 7).toFixed(1)}deg`);
+      });
+    });
+
+    // Small, muted Three.js backdrop in hero only
+    const canvas = document.getElementById("bg-canvas");
+    if (window.THREE && canvas) {
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false });
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / Math.max(1, canvas.clientHeight), 0.1, 100);
+      camera.position.z = 5;
+      const mesh = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.7, 1),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true })
+      );
+      scene.add(mesh);
+      function resize() {
+        const w = canvas.clientWidth, h = Math.max(1, canvas.clientHeight);
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      resize();
+      window.addEventListener("resize", resize);
+      (function loop() {
+        mesh.rotation.y += 0.004;
+        mesh.rotation.x += 0.002;
+        renderer.render(scene, camera);
+        requestAnimationFrame(loop);
+      })();
+    }
+
+    renderMemos();
+    updateForecast();
+  </script>
+</body>
+</html>
